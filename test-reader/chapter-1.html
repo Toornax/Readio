@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chapitre 1 — Le Serment du Pic Céleste | Manhua Test Reader</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        background: #07090f;
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif;
+      }
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: rgba(7, 9, 15, 0.9);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        padding: 12px 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .topbar h1 { font-size: 15px; font-weight: 700; }
+      .topbar .hint { font-size: 12px; color: #94a3b8; }
+      .focal-guide {
+        position: fixed;
+        top: 38vh;
+        right: 12px;
+        z-index: 15;
+        font-size: 11px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(245, 185, 66, 0.14);
+        border: 1px dashed rgba(245, 185, 66, 0.5);
+        color: #f5b942;
+        pointer-events: none;
+      }
+      .reader-column {
+        max-width: 720px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+      }
+      .manhua-panel {
+        width: 100%;
+        height: 1050px;
+        position: relative;
+        border-bottom: 2px solid #07090f;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 36px 32px;
+        overflow: hidden;
+        transition: opacity 0.35s ease;
+      }
+      /* Simulation réaliste de planches non chargées (hauteur nulle avant lazy-load) */
+      .manhua-panel[data-loaded="false"] {
+        height: 0px !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        opacity: 0;
+        border: none;
+      }
+      .panel-tag {
+        align-self: flex-start;
+        background: rgba(0, 0, 0, 0.55);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .dialogue-bubble {
+        max-width: 440px;
+        background: rgba(15, 23, 42, 0.88);
+        border: 1.5px solid rgba(255, 255, 255, 0.22);
+        border-radius: 20px;
+        padding: 18px 22px;
+        font-size: 16px;
+        line-height: 1.5;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      }
+      .dialogue-bubble.right { align-self: flex-end; }
+      .chapter-footer {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 56px 24px 96px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        align-items: center;
+      }
+      .next-btn {
+        display: inline-block;
+        text-decoration: none;
+        background: linear-gradient(135deg, #f5b942, #e08e26);
+        color: #0b0d14;
+        font-weight: 800;
+        font-size: 16px;
+        padding: 16px 32px;
+        border-radius: 12px;
+        box-shadow: 0 10px 30px rgba(245, 185, 66, 0.25);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Chapitre 1 — Le Serment du Pic Céleste</h1>
+      <span class="hint">12 planches (dont 8 en lazy-loading hauteur 0 px)</span>
+    </header>
+    <div class="focal-guide">← Ligne de lecture (38% écran)</div>
+
+    <main class="reader-column" data-manhua-reader id="reader"></main>
+
+    <footer class="chapter-footer">
+      <p>Fin du Chapitre 1 — Cliquez ci-dessous pour vérifier la continuité musicale sans coupure pendant le rechargement :</p>
+      <a class="next-btn" href="./chapter-2.html" rel="next" data-next-chapter>
+        Chapitre suivant : L’Éveil du Qi Écarlate →
+      </a>
+    </footer>
+
+    <script>
+      const PANELS = [
+        { mood: 'Sérénité (calm)', bg: 'linear-gradient(180deg, #0f2926, #133b36)', text: 'Planche #1 — La brume matinale enveloppe le pavillon du Lotus Blanc. Le parfum d’encens flotte sur la montagne.' },
+        { mood: 'Sérénité (calm)', bg: 'linear-gradient(180deg, #133b36, #16324a)', text: 'Planche #2 — « Trois ans de méditation silencieuse… Mon méridien central commence enfin à stabiliser le souffle. »' },
+        { mood: 'Mystère (mystery)', bg: 'linear-gradient(180deg, #16324a, #241e4e)', text: 'Planche #3 — Au fond de la grotte scellée, une stèle de jade noir émet une lueur spectrale inhabituelle.' },
+        { mood: 'Mystère (mystery)', bg: 'linear-gradient(180deg, #241e4e, #2e1a47)', text: 'Planche #4 — « Ces glyphes anciens… Ce ne sont pas ceux de notre secte. Qui a brisé le sceau cette nuit ? »' },
+        { mood: 'Mystère → Flashback', bg: 'linear-gradient(180deg, #2e1a47, #3b1d4a)', text: 'Planche #5 (Lazy-load) — En posant la main sur la pierre froide, une vision oubliée submerge sa conscience…' },
+        { mood: 'Flashback (passe-bas 920 Hz)', bg: 'linear-gradient(180deg, #3b1d4a, #4a235a)', text: 'Planche #6 (Lazy-load) — [FLASHBACK] « Souviens-toi, Lin Feng : si l’étoile écarlate s’éveille, fuis le Pic Céleste ! »' },
+        { mood: 'Flashback → Tension', bg: 'linear-gradient(180deg, #4a235a, #4a1e1b)', text: 'Planche #7 (Lazy-load) — Retour au présent. Un sifflement métallique déchire soudain le silence de la vallée.' },
+        { mood: 'Tension (tension)', bg: 'linear-gradient(180deg, #4a1e1b, #5c2216)', text: 'Planche #8 (Lazy-load) — Douze silhouettes masquées de la Secte du Sang encerclent la corniche.' },
+        { mood: 'Tension → Combat', bg: 'linear-gradient(180deg, #5c2216, #6b1420)', text: 'Planche #9 (Lazy-load) — « Remets le parchemin céleste, ou cette montagne deviendra ton tombeau ! »' },
+        { mood: 'Combat (Taiko + Stems complets)', bg: 'linear-gradient(180deg, #6b1420, #7f1d1d)', text: 'Planche #10 (Lazy-load) — CLANG ! L’épée de givre pare sept lames empoisonnées dans une gerbe d’étincelles !' },
+        { mood: 'Combat (Taiko + Stems complets)', bg: 'linear-gradient(180deg, #7f1d1d, #881337)', text: 'Planche #11 (Lazy-load) — Première forme du Lotus Noir : Danse des Mille Épées Foudroyantes !' },
+        { mood: 'Combat — Cliffhanger (80%+ Pré-chargement)', bg: 'linear-gradient(180deg, #881337, #4c0519)', text: 'Planche #12 (Lazy-load) — Le patriarche ennemi dégaine son sabre démoniaque… À suivre au Chapitre 2 !' },
+      ];
+
+      const reader = document.getElementById('reader');
+      PANELS.forEach((p, idx) => {
+        const isInitiallyLoaded = idx < 4;
+        const el = document.createElement('section');
+        el.className = 'manhua-panel';
+        el.setAttribute('data-manhua-panel', String(idx));
+        el.setAttribute('data-panel-image', `/cdn-panels/ch1-${idx}.png`);
+        el.setAttribute('data-loaded', isInitiallyLoaded ? 'true' : 'false');
+        el.style.background = p.bg;
+        el.innerHTML = `
+          <div class="panel-tag">Planche #${idx + 1} · Zone : ${p.mood}</div>
+          <div class="dialogue-bubble ${idx % 2 === 1 ? 'right' : ''}">${p.text}</div>
+          <div class="panel-tag">Fin Planche #${idx + 1}</div>
+        `;
+        reader.appendChild(el);
+      });
+
+      // Déclenche progressivement le lazy-loading au fil du scroll (simule un CDN webtoon)
+      function checkLazyLoad() {
+        const unloaded = document.querySelectorAll('.manhua-panel[data-loaded="false"]');
+        for (const panel of unloaded) {
+          const prev = panel.previousElementSibling;
+          if (!prev || prev.getAttribute('data-loaded') === 'true') {
+            const prevRect = prev ? prev.getBoundingClientRect() : { bottom: 0 };
+            if (prevRect.bottom < window.innerHeight + 650) {
+              setTimeout(() => {
+                panel.setAttribute('data-loaded', 'true');
+              }, 120);
+            }
+            break;
+          }
+        }
+      }
+      window.addEventListener('scroll', checkLazyLoad, { passive: true });
+      checkLazyLoad();
+    </script>
+  </body>
+</html>

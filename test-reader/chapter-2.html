@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chapitre 2 — L’Éveil du Qi Écarlate | Manhua Test Reader</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        background: #07090f;
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif;
+      }
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: rgba(7, 9, 15, 0.9);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        padding: 12px 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .topbar h1 { font-size: 15px; font-weight: 700; }
+      .topbar .hint { font-size: 12px; color: #34d399; font-weight: 600; }
+      .reader-column {
+        max-width: 720px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+      }
+      .manhua-panel {
+        width: 100%;
+        height: 1020px;
+        border-bottom: 2px solid #07090f;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 36px 32px;
+      }
+      .panel-tag {
+        align-self: flex-start;
+        background: rgba(0, 0, 0, 0.55);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .dialogue-bubble {
+        max-width: 440px;
+        background: rgba(15, 23, 42, 0.88);
+        border: 1.5px solid rgba(255, 255, 255, 0.22);
+        border-radius: 20px;
+        padding: 18px 22px;
+        font-size: 16px;
+        line-height: 1.5;
+      }
+      .dialogue-bubble.right { align-self: flex-end; }
+      .chapter-footer {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 56px 24px 96px;
+        text-align: center;
+      }
+      .prev-btn {
+        display: inline-block;
+        text-decoration: none;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        color: #f1f5f9;
+        font-weight: 700;
+        padding: 14px 26px;
+        border-radius: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Chapitre 2 — L’Éveil du Qi Écarlate</h1>
+      <span class="hint">✓ Continuité audio active depuis le Chapitre 1</span>
+    </header>
+
+    <main class="reader-column" data-manhua-reader id="reader"></main>
+
+    <footer class="chapter-footer">
+      <a class="prev-btn" href="./chapter-1.html">← Revenir au Chapitre 1</a>
+    </footer>
+
+    <script>
+      const PANELS = [
+        { mood: 'Combat continu (zéro coupure au changement de page)', bg: 'linear-gradient(180deg, #7f1d1d, #881337)', text: 'Planche #1 — Le choc des deux lames fend les nuages au-dessus du gouffre ! La musique de combat ne s’est pas interrompue !' },
+        { mood: 'Combat (combat)', bg: 'linear-gradient(180deg, #881337, #6b1420)', text: 'Planche #2 — « Impossible ! Comment un simple disciple externe peut-il résister à ma Paume Pourpre ?! »' },
+        { mood: 'Combat (combat)', bg: 'linear-gradient(180deg, #6b1420, #581c87)', text: 'Planche #3 — Une aura dorée jaillit du dantian de Lin Feng, brisant les chaînes spirituelles.' },
+        { mood: 'Combat → Triomphe', bg: 'linear-gradient(180deg, #581c87, #78350f)', text: 'Planche #4 — Les nuages s’écartent : un pilier de lumière dorée illumine tout le Pic Céleste !' },
+        { mood: 'Triomphe (triumph)', bg: 'linear-gradient(180deg, #78350f, #92400e)', text: 'Planche #5 — [PERCÉE] Royaume Céleste — 1er Échelon atteint ! Les assaillants battent en retraite.' },
+        { mood: 'Triomphe (triumph)', bg: 'linear-gradient(180deg, #92400e, #365314)', text: 'Planche #6 — « Le serment de mon maître est accompli. Personne ne profanera plus ce sanctuaire. »' },
+        { mood: 'Triomphe → Sérénité', bg: 'linear-gradient(180deg, #365314, #134e4a)', text: 'Planche #7 — Le vent retombe doucement sur les pins centenaires de la vallée.' },
+        { mood: 'Sérénité (calm)', bg: 'linear-gradient(180deg, #134e4a, #0f2926)', text: 'Planche #8 — Au loin, l’horizon s’ouvre vers les terres centrales où commence un nouveau voyage.' },
+        { mood: 'Sérénité (calm)', bg: 'linear-gradient(180deg, #0f2926, #0b192c)', text: 'Planche #9 — Fin de la démonstration Phase 1 — Essayez de changer d’univers musical dans la Sidebar !' },
+      ];
+
+      const reader = document.getElementById('reader');
+      PANELS.forEach((p, idx) => {
+        const el = document.createElement('section');
+        el.className = 'manhua-panel';
+        el.setAttribute('data-manhua-panel', String(idx));
+        el.setAttribute('data-panel-image', `/cdn-panels/ch2-${idx}.png`);
+        el.setAttribute('data-loaded', 'true');
+        el.style.background = p.bg;
+        el.innerHTML = `
+          <div class="panel-tag">Chapitre 2 · Planche #${idx + 1} · ${p.mood}</div>
+          <div class="dialogue-bubble ${idx % 2 === 0 ? 'right' : ''}">${p.text}</div>
+          <div class="panel-tag">Fin Planche #${idx + 1}</div>
+        `;
+        reader.appendChild(el);
+      });
+    </script>
+  </body>
+</html>
