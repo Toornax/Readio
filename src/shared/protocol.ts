@@ -293,7 +293,64 @@ export type ReaderToBgMessage =
       nextChapterTitle: string;
     };
 
-export type AudioSourceMode = 'webaudio' | 'youtube';
+export type AudioSourceMode = 'webaudio' | 'youtube' | 'lyria';
+
+export const LYRIA_RECOMMENDED_MODELS = [
+  {
+    id: 'lyria-3-clip-preview',
+    shortLabel: 'Lyria 3 Clip (30 s)',
+    description: 'Lyria 3 Clip — Boucle OST 30 s rapide (48 kHz stéréo, idéal pour transitions)',
+  },
+  {
+    id: 'lyria-3.5',
+    shortLabel: 'Lyria 3.5 (Complet)',
+    description: 'Lyria 3.5 — Morceau complet ~2 min studio (44.1 kHz stéréo)',
+  },
+] as const;
+
+export type LyriaPromptKey = `${SoundPackId}:${SceneMood}`;
+
+export interface LyriaSettings {
+  model: string;
+  autoGenerateMissing: boolean;
+  useSceneImage: boolean;
+  instrumentalOnly: boolean;
+  customPrompts: Partial<Record<LyriaPromptKey, string>>;
+}
+
+export const DEFAULT_LYRIA_SETTINGS: LyriaSettings = {
+  model: 'lyria-3-clip-preview',
+  autoGenerateMissing: true,
+  useSceneImage: true,
+  instrumentalOnly: true,
+  customPrompts: {},
+};
+
+export interface LyriaTrackMeta {
+  id: string;
+  packId: SoundPackId;
+  mood: SceneMood;
+  title: string;
+  prompt: string;
+  model: string;
+  mimeType: string;
+  byteLength: number;
+  usedSceneImage: boolean;
+  isSelected: boolean;
+  createdAt: number;
+}
+
+export interface LyriaStatusSnapshot {
+  phase: 'idle' | 'generating' | 'playing' | 'fallback-bridge' | 'error';
+  activeTrackId: string | null;
+  activeTrackTitle: string | null;
+  activeDeck: DeckId;
+  generatingKey: LyriaPromptKey | null;
+  batchProgress: { done: number; total: number } | null;
+  cachedMoodsForActivePack: number;
+  totalCachedTracks: number;
+  message: string;
+}
 
 export interface YouTubeTrackEntry {
   id: string;
@@ -317,6 +374,16 @@ export type ControlToBgMessage =
   | { type: 'SET_AUDIO_SOURCE_MODE'; mode: AudioSourceMode }
   | { type: 'YOUTUBE_HOST_ACTIVE'; active: boolean }
   | { type: 'NOTIFY_YOUTUBE_LIBRARY_CHANGED' }
+  | { type: 'UPDATE_LYRIA_SETTINGS'; settings: Partial<LyriaSettings> }
+  | {
+      type: 'LYRIA_GENERATE_MOOD';
+      packId?: SoundPackId;
+      mood?: SceneMood;
+      customPrompt?: string;
+    }
+  | { type: 'LYRIA_PREGENERATE_PACK'; packId?: SoundPackId }
+  | { type: 'LYRIA_CANCEL_GENERATION' }
+  | { type: 'NOTIFY_LYRIA_LIBRARY_CHANGED' }
   | { type: 'SET_MASTER_VOLUME'; volume: number }
   | { type: 'SET_SFX_VOLUME'; volume: number }
   | { type: 'SET_SOUND_PACK'; packId: SoundPackId }
@@ -348,6 +415,9 @@ export interface OrchestratorSnapshot {
   audioSourceMode: AudioSourceMode;
   youtubeSidebarReady: boolean;
   youtubeLibraryVersion: number;
+  lyriaSettings: LyriaSettings;
+  lyriaStatus: LyriaStatusSnapshot;
+  lyriaLibraryVersion: number;
   isPlaying: boolean;
   masterVolume: number;
   sfxVolume: number;

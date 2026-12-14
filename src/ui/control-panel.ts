@@ -1,6 +1,12 @@
 import {
+  DEFAULT_LYRIA_PROMPTS,
+  getEffectiveLyriaPrompt,
+  makeLyriaPromptKey,
+} from '@/lyria/lyria-prompts';
+import {
   AMBIENT_LABELS,
   GEMINI_RECOMMENDED_MODELS,
+  LYRIA_RECOMMENDED_MODELS,
   migrateDeprecatedGeminiModel,
   MOOD_PRESETS,
   PORT_CONTROL,
@@ -87,10 +93,13 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
 
       <div class="source-switch">
         <button class="source-btn selected" type="button" data-source-mode="webaudio">
-          🎛 Web Audio / .ogg
+          🎛 Web Audio
         </button>
         <button class="source-btn" type="button" data-source-mode="youtube">
-          ▶ Streaming YouTube
+          ▶ YouTube
+        </button>
+        <button class="source-btn" type="button" data-source-mode="lyria">
+          ✨ Lyria IA
         </button>
       </div>
 
@@ -102,6 +111,58 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
         <div id="yt-stage-host"></div>
         <div class="vlm-status-line" id="yt-status-line">
           <span id="yt-status-text">Sélectionnez « Lancer la session » pour démarrer le flux…</span>
+        </div>
+      </section>
+
+      <section class="card lyria-stage-card" id="lyria-stage-card">
+        <div class="section-label">
+          <span>✨ Studio Lyria 3.5 (Event Page)</span>
+          <span id="lyria-deck-pill" class="deck-pill">Lyria A · 0/6</span>
+        </div>
+
+        <div class="vlm-config-box" id="lyria-inline-key-box">
+          <div class="field-group">
+            <label class="field-label" for="input-lyria-key">Clé API Google AI Studio (partagée avec Vision IA)</label>
+            <div class="vlm-btn-row">
+              <input class="field-input" id="input-lyria-key" type="password" placeholder="AIza..." autocomplete="off" style="flex:1;" />
+              <button class="btn-mini accent" id="btn-lyria-save-key" type="button" style="flex:0 0 auto;">OK</button>
+            </div>
+          </div>
+        </div>
+        <div class="lyria-key-hint" id="lyria-key-shared-hint">
+          ✓ Clé API Google AI Studio active (partagée avec Vision IA)
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="input-lyria-model">Modèle musical Google Lyria</label>
+          <input class="field-input" id="input-lyria-model" type="text" value="lyria-3-clip-preview" />
+        </div>
+        <div class="detected-models" id="lyria-model-pills"></div>
+
+        <label class="checkbox-row">
+          <input id="chk-lyria-auto" type="checkbox" checked />
+          <span>Générer auto. les émotions manquantes (pont zéro-silence)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="chk-lyria-image" type="checkbox" checked />
+          <span>🎨 Inspirer par la planche du chapitre (Multimodal)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="chk-lyria-inst" type="checkbox" checked />
+          <span>100 % Instrumental (sans chant ni paroles)</span>
+        </label>
+
+        <div class="vlm-btn-row">
+          <button class="btn-mini accent" id="btn-lyria-compose-now" type="button">✨ Composer l'émotion</button>
+          <button class="btn-mini" id="btn-lyria-pregen-pack" type="button">⚡ Pré-générer pack</button>
+          <button class="btn-mini" id="btn-lyria-cancel" type="button" style="display:none;flex:0 0 auto;">⏹ Stop</button>
+        </div>
+
+        <div class="dwell-track">
+          <div class="dwell-fill" id="lyria-progress-fill"></div>
+        </div>
+        <div class="vlm-status-line" id="lyria-status-line">
+          <span id="lyria-status-text">Studio Lyria 3.5 prêt</span>
         </div>
       </section>
 
@@ -217,6 +278,31 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
         <div class="field-label">Aperçu impacts ponctuels</div>
         <div class="mood-pills" id="sfx-pills"></div>
       </section>
+
+      <details class="card" id="lyria-library-details">
+        <summary class="section-label">
+          <span>▾ Bibliothèque &amp; Prompts Lyria</span>
+          <span id="lyria-lib-badge">0 piste</span>
+        </summary>
+        <div class="details-body">
+          <div class="cue-title">
+            Personnalisez les prompts par émotion ou réécoutez / téléchargez vos pistes MP3 mises en cache dans IndexedDB :
+          </div>
+          <div class="mood-pills" id="lyria-lib-mood-tabs"></div>
+
+          <div class="field-group">
+            <label class="field-label" for="input-lyria-prompt">Direction musicale Lyria (instruments, BPM, ambiance)</label>
+            <textarea class="field-textarea" id="input-lyria-prompt" rows="3"></textarea>
+          </div>
+          <div class="vlm-btn-row">
+            <button class="btn-mini accent" id="btn-lyria-compose-tab" type="button">✨ Générer une prise</button>
+            <button class="btn-mini" id="btn-lyria-save-prompt" type="button">Enregistrer prompt</button>
+            <button class="btn-mini" id="btn-lyria-reset-prompt" type="button" title="Restaurer le prompt d'origine">↺ Défaut</button>
+          </div>
+
+          <div class="pack-list" id="lyria-lib-tracks-list"></div>
+        </div>
+      </details>
 
       <details class="card" id="yt-library-details">
         <summary class="section-label">
@@ -730,11 +816,275 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
     elYtLibMoodTabs.appendChild(tab);
   }
 
+  // === Mode Lyria 3.5 / Lyria 3 Clip (Génération Musicale IA dans l'Event Page + Cache IndexedDB) ===
+  const elLyriaStageCard = root.querySelector<HTMLElement>('#lyria-stage-card')!;
+  const elLyriaDeckPill = root.querySelector<HTMLElement>('#lyria-deck-pill')!;
+  const elLyriaInlineKeyBox = root.querySelector<HTMLElement>('#lyria-inline-key-box')!;
+  const elLyriaKeySharedHint = root.querySelector<HTMLElement>('#lyria-key-shared-hint')!;
+  const inputLyriaKey = root.querySelector<HTMLInputElement>('#input-lyria-key')!;
+  const btnLyriaSaveKey = root.querySelector<HTMLButtonElement>('#btn-lyria-save-key')!;
+  const inputLyriaModel = root.querySelector<HTMLInputElement>('#input-lyria-model')!;
+  const elLyriaModelPills = root.querySelector<HTMLElement>('#lyria-model-pills')!;
+  const chkLyriaAuto = root.querySelector<HTMLInputElement>('#chk-lyria-auto')!;
+  const chkLyriaImage = root.querySelector<HTMLInputElement>('#chk-lyria-image')!;
+  const chkLyriaInst = root.querySelector<HTMLInputElement>('#chk-lyria-inst')!;
+  const btnLyriaComposeNow = root.querySelector<HTMLButtonElement>('#btn-lyria-compose-now')!;
+  const btnLyriaPregenPack = root.querySelector<HTMLButtonElement>('#btn-lyria-pregen-pack')!;
+  const btnLyriaCancel = root.querySelector<HTMLButtonElement>('#btn-lyria-cancel')!;
+  const elLyriaProgressFill = root.querySelector<HTMLElement>('#lyria-progress-fill')!;
+  const elLyriaStatusLine = root.querySelector<HTMLElement>('#lyria-status-line')!;
+  const elLyriaStatusText = root.querySelector<HTMLElement>('#lyria-status-text')!;
+
+  const elLyriaLibDetails = root.querySelector<HTMLDetailsElement>('#lyria-library-details')!;
+  const elLyriaLibBadge = root.querySelector<HTMLElement>('#lyria-lib-badge')!;
+  const elLyriaLibMoodTabs = root.querySelector<HTMLElement>('#lyria-lib-mood-tabs')!;
+  const inputLyriaPrompt = root.querySelector<HTMLTextAreaElement>('#input-lyria-prompt')!;
+  const btnLyriaComposeTab = root.querySelector<HTMLButtonElement>('#btn-lyria-compose-tab')!;
+  const btnLyriaSavePrompt = root.querySelector<HTMLButtonElement>('#btn-lyria-save-prompt')!;
+  const btnLyriaResetPrompt = root.querySelector<HTMLButtonElement>('#btn-lyria-reset-prompt')!;
+  const elLyriaLibTracksList = root.querySelector<HTMLElement>('#lyria-lib-tracks-list')!;
+
+  let selectedLyriaMoodTab: SceneMood = 'calm';
+  let lastLyriaRenderKey = '';
+  let lyriaFormHydrated = false;
+
+  const syncLyriaPromptBox = (packId: SoundPackId): void => {
+    if (document.activeElement === inputLyriaPrompt) return;
+    inputLyriaPrompt.value = getEffectiveLyriaPrompt(
+      packId,
+      selectedLyriaMoodTab,
+      latestState?.lyriaSettings.customPrompts,
+    );
+  };
+
+  const renderLyriaLibraryList = async (packId: SoundPackId): Promise<void> => {
+    elLyriaLibMoodTabs.querySelectorAll<HTMLButtonElement>('[data-lyria-mood]').forEach((tab) => {
+      tab.classList.toggle(
+        'selected',
+        tab.getAttribute('data-lyria-mood') === selectedLyriaMoodTab,
+      );
+    });
+
+    syncLyriaPromptBox(packId);
+
+    const grouped = await scoreDb.getLyriaTrackMetasForPack(packId);
+    const totalInPack = Object.values(grouped).reduce((acc, arr) => acc + arr.length, 0);
+    elLyriaLibBadge.textContent = `${totalInPack} piste${totalInPack > 1 ? 's' : ''}`;
+
+    // Met à jour le compteur par onglet d'émotion
+    for (const m of ALL_MOODS) {
+      const tabBtn = elLyriaLibMoodTabs.querySelector<HTMLButtonElement>(`[data-lyria-mood="${m}"]`);
+      if (tabBtn) {
+        const count = grouped[m]?.length ?? 0;
+        const baseName = MOOD_PRESETS[m].label.split(' / ')[0] ?? m;
+        tabBtn.textContent = count > 0 ? `${baseName} (${count})` : baseName;
+      }
+    }
+
+    const list = grouped[selectedLyriaMoodTab] ?? [];
+    elLyriaLibTracksList.replaceChildren();
+
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'cue-title';
+      empty.textContent =
+        'Aucune prise Lyria enregistrée pour cette émotion — cliquez sur « ✨ Générer une prise ».';
+      elLyriaLibTracksList.appendChild(empty);
+      return;
+    }
+
+    for (const track of list) {
+      const row = document.createElement('div');
+      row.className = `yt-track-item${track.isSelected ? ' selected' : ''}`;
+
+      const selectBtn = document.createElement('button');
+      selectBtn.type = 'button';
+      selectBtn.className = 'yt-track-select';
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'yt-track-title';
+      titleSpan.textContent = `${track.isSelected ? '● ' : '○ '}${track.title}`;
+
+      const kb = Math.max(1, Math.round(track.byteLength / 1024));
+      const subSpan = document.createElement('span');
+      subSpan.className = 'yt-track-sub';
+      subSpan.textContent = `${track.model} · ${kb} Ko${track.usedSceneImage ? ' · 🎨 Planche' : ''}`;
+      selectBtn.append(titleSpan, subSpan);
+
+      selectBtn.addEventListener('click', () => {
+        void scoreDb.selectLyriaTrack(track.id).then(() => {
+          lastLyriaRenderKey = '';
+          void renderLyriaLibraryList(packId);
+          send({ type: 'NOTIFY_LYRIA_LIBRARY_CHANGED' });
+        });
+      });
+
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'yt-icon-btn';
+      dlBtn.title = 'Télécharger le fichier audio généré';
+      dlBtn.textContent = '⬇';
+      dlBtn.addEventListener('click', () => {
+        void scoreDb.getLyriaTrackById(track.id).then((fullRec) => {
+          if (!fullRec) return;
+          const ext = fullRec.mimeType.includes('wav') ? 'wav' : 'mp3';
+          const blob = new Blob([fullRec.audioData], { type: fullRec.mimeType });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `readio-lyria-${fullRec.packId}-${fullRec.mood}.${ext}`;
+          a.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        });
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'yt-icon-btn';
+      delBtn.title = 'Supprimer cette prise';
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', () => {
+        void scoreDb.deleteLyriaTrack(track.id).then(() => {
+          lastLyriaRenderKey = '';
+          void renderLyriaLibraryList(packId);
+          send({ type: 'NOTIFY_LYRIA_LIBRARY_CHANGED' });
+        });
+      });
+
+      row.append(selectBtn, dlBtn, delBtn);
+      elLyriaLibTracksList.appendChild(row);
+    }
+  };
+
+  for (const m of ALL_MOODS) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = `mood-pill${m === selectedLyriaMoodTab ? ' selected' : ''}`;
+    tab.setAttribute('data-lyria-mood', m);
+    tab.textContent = MOOD_PRESETS[m].label.split(' / ')[0] ?? m;
+    tab.addEventListener('click', () => {
+      selectedLyriaMoodTab = m;
+      const packId = latestState?.soundPack ?? 'murim';
+      void renderLyriaLibraryList(packId);
+    });
+    elLyriaLibMoodTabs.appendChild(tab);
+  }
+
+  for (const preset of LYRIA_RECOMMENDED_MODELS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'mood-pill';
+    chip.setAttribute('data-lyria-preset', preset.id);
+    chip.title = preset.description;
+    chip.textContent = preset.shortLabel;
+    chip.addEventListener('click', () => {
+      inputLyriaModel.value = preset.id;
+      elLyriaModelPills
+        .querySelectorAll<HTMLButtonElement>('[data-lyria-preset]')
+        .forEach((b) =>
+          b.classList.toggle('selected', b.getAttribute('data-lyria-preset') === preset.id),
+        );
+      send({
+        type: 'UPDATE_LYRIA_SETTINGS',
+        settings: { model: preset.id },
+      });
+    });
+    elLyriaModelPills.appendChild(chip);
+  }
+
+  const sendLyriaFlagsUpdate = (): void => {
+    send({
+      type: 'UPDATE_LYRIA_SETTINGS',
+      settings: {
+        model: inputLyriaModel.value.trim() || 'lyria-3-clip-preview',
+        autoGenerateMissing: chkLyriaAuto.checked,
+        useSceneImage: chkLyriaImage.checked,
+        instrumentalOnly: chkLyriaInst.checked,
+      },
+    });
+  };
+
+  inputLyriaModel.addEventListener('change', sendLyriaFlagsUpdate);
+  chkLyriaAuto.addEventListener('change', sendLyriaFlagsUpdate);
+  chkLyriaImage.addEventListener('change', sendLyriaFlagsUpdate);
+  chkLyriaInst.addEventListener('change', sendLyriaFlagsUpdate);
+
+  btnLyriaSaveKey.addEventListener('click', () => {
+    const key = inputLyriaKey.value.trim();
+    if (!key) return;
+    inputGeminiKey.value = key;
+    send({
+      type: 'UPDATE_VLM_SETTINGS',
+      settings: { geminiApiKey: key },
+    });
+    inputLyriaKey.value = '';
+  });
+
+  btnLyriaComposeNow.addEventListener('click', () => {
+    if (bgWindow?.__manhuaOstUnlockAudio) {
+      void bgWindow.__manhuaOstUnlockAudio();
+    }
+    send({ type: 'LYRIA_GENERATE_MOOD' });
+  });
+
+  btnLyriaPregenPack.addEventListener('click', () => {
+    if (bgWindow?.__manhuaOstUnlockAudio) {
+      void bgWindow.__manhuaOstUnlockAudio();
+    }
+    send({ type: 'LYRIA_PREGENERATE_PACK' });
+  });
+
+  btnLyriaCancel.addEventListener('click', () => {
+    send({ type: 'LYRIA_CANCEL_GENERATION' });
+  });
+
+  btnLyriaComposeTab.addEventListener('click', () => {
+    if (bgWindow?.__manhuaOstUnlockAudio) {
+      void bgWindow.__manhuaOstUnlockAudio();
+    }
+    const packId = latestState?.soundPack ?? 'murim';
+    send({
+      type: 'LYRIA_GENERATE_MOOD',
+      packId,
+      mood: selectedLyriaMoodTab,
+      customPrompt: inputLyriaPrompt.value.trim(),
+    });
+  });
+
+  btnLyriaSavePrompt.addEventListener('click', () => {
+    const packId = latestState?.soundPack ?? 'murim';
+    const key = makeLyriaPromptKey(packId, selectedLyriaMoodTab);
+    send({
+      type: 'UPDATE_LYRIA_SETTINGS',
+      settings: {
+        customPrompts: {
+          ...(latestState?.lyriaSettings.customPrompts ?? {}),
+          [key]: inputLyriaPrompt.value.trim(),
+        },
+      },
+    });
+  });
+
+  btnLyriaResetPrompt.addEventListener('click', () => {
+    const packId = latestState?.soundPack ?? 'murim';
+    const key = makeLyriaPromptKey(packId, selectedLyriaMoodTab);
+    const defaultText = DEFAULT_LYRIA_PROMPTS[packId][selectedLyriaMoodTab].prompt.trim();
+    inputLyriaPrompt.value = defaultText;
+    const nextMap = { ...(latestState?.lyriaSettings.customPrompts ?? {}) };
+    delete nextMap[key];
+    send({
+      type: 'UPDATE_LYRIA_SETTINGS',
+      settings: { customPrompts: nextMap },
+    });
+  });
+
   root.querySelectorAll<HTMLButtonElement>('[data-source-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextMode = btn.getAttribute('data-source-mode') as AudioSourceMode;
       if (nextMode === 'youtube') {
         elYtLibDetails.open = true;
+      } else if (nextMode === 'lyria') {
+        elLyriaLibDetails.open = true;
       }
       send({ type: 'SET_AUDIO_SOURCE_MODE', mode: nextMode });
     });
@@ -1149,7 +1499,7 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
       elVlmCheckMsg.classList.remove('visible');
     }
 
-    // Synchronisation Source Musicale (Web Audio vs Streaming YouTube)
+    // Synchronisation Source Musicale (Web Audio vs Streaming YouTube vs Lyria 3.5 IA)
     root.querySelectorAll<HTMLButtonElement>('[data-source-mode]').forEach((btn) => {
       btn.classList.toggle(
         'selected',
@@ -1157,8 +1507,18 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
       );
     });
 
+    if (state.audioSourceMode === 'lyria' && state.lyriaStatus.phase === 'playing') {
+      elDeckIndicator.textContent = `Lyria ${state.lyriaStatus.activeDeck}`;
+    } else if (state.audioSourceMode === 'youtube' && state.youtubeSidebarReady) {
+      elDeckIndicator.textContent = 'YouTube';
+    } else {
+      elDeckIndicator.textContent = `Platine ${state.activeDeck}`;
+    }
+
     const isYtMode = state.audioSourceMode === 'youtube';
+    const isLyriaMode = state.audioSourceMode === 'lyria';
     elYtStageCard.classList.toggle('visible', isYtMode);
+    elLyriaStageCard.classList.toggle('visible', isLyriaMode);
 
     if (mode === 'popup' && isYtMode) {
       elYtStatusText.textContent = state.youtubeSidebarReady
@@ -1174,6 +1534,62 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
     if (nextYtRenderKey !== lastYtRenderKey) {
       lastYtRenderKey = nextYtRenderKey;
       void renderYouTubeLibraryList(state.soundPack);
+    }
+
+    // Hydratation et rendu temps réel du Studio Lyria 3.5
+    const hasGeminiKey = state.vlmSettings.geminiApiKey.trim().length > 0;
+    elLyriaInlineKeyBox.classList.toggle('visible', !hasGeminiKey);
+    elLyriaKeySharedHint.style.display = hasGeminiKey ? 'block' : 'none';
+
+    const isEditingLyria =
+      document.activeElement === inputLyriaModel ||
+      document.activeElement === inputLyriaKey ||
+      document.activeElement === inputLyriaPrompt;
+
+    if (!lyriaFormHydrated || !isEditingLyria) {
+      lyriaFormHydrated = true;
+      inputLyriaModel.value = state.lyriaSettings.model;
+      chkLyriaAuto.checked = state.lyriaSettings.autoGenerateMissing;
+      chkLyriaImage.checked = state.lyriaSettings.useSceneImage;
+      chkLyriaInst.checked = state.lyriaSettings.instrumentalOnly;
+      elLyriaModelPills
+        .querySelectorAll<HTMLButtonElement>('[data-lyria-preset]')
+        .forEach((b) =>
+          b.classList.toggle(
+            'selected',
+            b.getAttribute('data-lyria-preset') === state.lyriaSettings.model,
+          ),
+        );
+    }
+
+    const ls = state.lyriaStatus;
+    elLyriaDeckPill.textContent =
+      ls.phase === 'generating'
+        ? `Composition… · ${ls.cachedMoodsForActivePack}/6`
+        : `Lyria ${ls.activeDeck} · ${ls.cachedMoodsForActivePack}/6`;
+
+    elLyriaStatusLine.classList.toggle('error', ls.phase === 'error');
+    elLyriaStatusText.textContent = ls.message;
+
+    const isGeneratingLyria = ls.phase === 'generating';
+    btnLyriaComposeNow.disabled = isGeneratingLyria;
+    btnLyriaPregenPack.disabled = isGeneratingLyria;
+    btnLyriaComposeTab.disabled = isGeneratingLyria;
+    btnLyriaCancel.style.display = isGeneratingLyria ? 'inline-block' : 'none';
+
+    const lyriaPct = ls.batchProgress
+      ? Math.min(100, Math.round((ls.batchProgress.done / Math.max(1, ls.batchProgress.total)) * 100))
+      : ls.phase === 'playing'
+        ? 100
+        : ls.phase === 'generating'
+          ? 45
+          : Math.round((ls.cachedMoodsForActivePack / 6) * 100);
+    elLyriaProgressFill.style.width = `${lyriaPct}%`;
+
+    const nextLyriaRenderKey = `${state.soundPack}:${state.lyriaLibraryVersion}`;
+    if (nextLyriaRenderKey !== lastLyriaRenderKey) {
+      lastLyriaRenderKey = nextLyriaRenderKey;
+      void renderLyriaLibraryList(state.soundPack);
     }
   };
 

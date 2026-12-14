@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type {
   ChapterScore,
   CustomStemSummary,
+  LyriaTrackMeta,
   SceneMood,
   SoundPackId,
   StemChannel,
@@ -9,6 +10,10 @@ import type {
   YouTubeTrackEntry,
 } from '@/shared/protocol';
 import { BUILTIN_YOUTUBE_TRACKS, parseYouTubeUrl } from '@/youtube/youtube-presets';
+
+export interface LyriaTrackRecord extends LyriaTrackMeta {
+  audioData: ArrayBuffer;
+}
 
 export interface CachedChapterScoreRecord {
   /** Clé primaire : URL normalisée du chapitre (sans hash ni paramètres de tracking) */
@@ -80,6 +85,7 @@ export class ManhuaScoreDatabase extends Dexie {
   public chapterScores!: Table<CachedChapterScoreRecord, string>;
   public customStems!: Table<CustomAudioStemRecord, string>;
   public youtubeTracks!: Table<YouTubeTrackEntry, string>;
+  public lyriaTracks!: Table<LyriaTrackRecord, string>;
 
   constructor(dbName = 'ManhuaAdaptiveOstDB') {
     super(dbName);
@@ -94,6 +100,12 @@ export class ManhuaScoreDatabase extends Dexie {
       chapterScores: 'chapterKey, provider, isComplete, updatedAt',
       customStems: 'id, packId, stemKey, updatedAt',
       youtubeTracks: 'id, packId, [packId+mood], isSelected, addedAt',
+    });
+    this.version(4).stores({
+      chapterScores: 'chapterKey, provider, isComplete, updatedAt',
+      customStems: 'id, packId, stemKey, updatedAt',
+      youtubeTracks: 'id, packId, [packId+mood], isSelected, addedAt',
+      lyriaTracks: 'id, packId, [packId+mood], isSelected, createdAt',
     });
   }
 
@@ -359,6 +371,141 @@ export class ManhuaScoreDatabase extends Dexie {
     });
 
     return sanitized.length;
+  }
+
+  // === Bibliothèque persistante de pistes générées par Lyria 3.5 / Lyria 3 Clip ===
+
+  public async saveAndSelectLyriaTrack(params: {
+    id?: string;
+    packId: SoundPackId;
+    mood: SceneMood;
+    title: string;
+    prompt: string;
+    model: string;
+    mimeType: string;
+    audioData: ArrayBuffer;
+    usedSceneImage: boolean;
+  }): Promise<LyriaTrackRecord> {
+    const now = Date.now();
+    const id =
+      params.id ??
+      `lyria:${params.packId}:${params.mood}:${now}:${Math.random().toString(36).slice(2, 6)}`;
+
+    const record: LyriaTrackRecord = {
+      id,
+      packId: params.packId,
+      mood: params.mood,
+      title: params.title.trim().slice(0, 120) || `Lyria — ${params.packId} (${params.mood})`,
+      prompt: params.prompt,
+      model: params.model,
+      mimeType: params.mimeType || 'audio/mpeg',
+      byteLength: params.audioData.byteLength,
+      audioData: params.audioData,
+      usedSceneImage: params.usedSceneImage,
+      isSelected: true,
+      createdAt: now,
+    };
+
+    await this.transaction('rw', this.lyriaTracks, async () => {
+      const siblings = await this.lyriaTracks
+        .where('[packId+mood]')
+        .equals([params.packId, params.mood])
+        .toArray();
+      for (const sib of siblings) {
+        if (sib.isSelected && sib.id !== id) {
+          await this.lyriaTracks.update(sib.id, { isSelected: false });
+        }
+      }
+      await this.lyriaTracks.put(record);
+    });
+
+    return record;
+  }
+
+  public async getSelectedLyriaTrack(
+    packId: SoundPackId,
+    mood: SceneMood,
+  ): Promise<LyriaTrackRecord | null> {
+    const candidates = await this.lyriaTracks
+      .where('[packId+mood]')
+      .equals([packId, mood])
+      .toArray();
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.createdAt - a.createdAt);
+    return candidates.find((c) => c.isSelected) ?? candidates[0]!;
+  }
+
+  public async getLyriaTrackById(trackId: string): Promise<LyriaTrackRecord | undefined> {
+    return this.lyriaTracks.get(trackId);
+  }
+
+  public async getLyriaTrackMetasForPack(
+    packId: SoundPackId,
+  ): Promise<Record<SceneMood, LyriaTrackMeta[]>> {
+    const rows = await this.lyriaTracks.where('packId').equals(packId).toArray();
+    rows.sort((a, b) => b.createdAt - a.createdAt);
+
+    const grouped: Record<SceneMood, LyriaTrackMeta[]> = {
+      calm: [],
+      mystery: [],
+      flashback: [],
+      tension: [],
+      combat: [],
+      triumph: [],
+    };
+    for (const row of rows) {
+      const { audioData: _omitted, ...meta } = row;
+      grouped[row.mood].push(meta);
+    }
+    return grouped;
+  }
+
+  public async selectLyriaTrack(trackId: string): Promise<void> {
+    const target = await this.lyriaTracks.get(trackId);
+    if (!target) return;
+
+    await this.transaction('rw', this.lyriaTracks, async () => {
+      const siblings = await this.lyriaTracks
+        .where('[packId+mood]')
+        .equals([target.packId, target.mood])
+        .toArray();
+      for (const sib of siblings) {
+        await this.lyriaTracks.update(sib.id, { isSelected: sib.id === trackId });
+      }
+    });
+  }
+
+  public async deleteLyriaTrack(trackId: string): Promise<void> {
+    const target = await this.lyriaTracks.get(trackId);
+    if (!target) return;
+
+    await this.transaction('rw', this.lyriaTracks, async () => {
+      await this.lyriaTracks.delete(trackId);
+      if (target.isSelected) {
+        const remaining = await this.lyriaTracks
+          .where('[packId+mood]')
+          .equals([target.packId, target.mood])
+          .toArray();
+        if (remaining.length > 0) {
+          remaining.sort((a, b) => b.createdAt - a.createdAt);
+          await this.lyriaTracks.update(remaining[0]!.id, { isSelected: true });
+        }
+      }
+    });
+  }
+
+  public async getLyriaCacheStats(
+    packId: SoundPackId,
+  ): Promise<{ cachedMoodsForPack: number; totalTracks: number }> {
+    const [totalTracks, packRows] = await Promise.all([
+      this.lyriaTracks.count(),
+      this.lyriaTracks.where('packId').equals(packId).toArray(),
+    ]);
+    const moods = new Set<SceneMood>(packRows.map((r) => r.mood));
+    return {
+      cachedMoodsForPack: moods.size,
+      totalTracks,
+    };
   }
 }
 

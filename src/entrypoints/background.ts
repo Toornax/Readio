@@ -1,6 +1,8 @@
 import { DualDeckMixer } from '@/audio/dual-deck-mixer';
+import { LyriaMusicService } from '@/lyria/lyria-orchestrator';
 import { HysteresisOrchestrator } from '@/orchestrator/hysteresis-engine';
 import {
+  DEFAULT_LYRIA_SETTINGS,
   DEFAULT_VLM_SETTINGS,
   PORT_CONTROL,
   PORT_READER,
@@ -8,7 +10,9 @@ import {
   type BgToControlMessage,
   type ControlToBgMessage,
   type CustomStemSummary,
+  type LyriaSettings,
   type OrchestratorSnapshot,
+  type PanelImageDescriptor,
   type ReaderToBgMessage,
   type SoundPackId,
   type StemChannel,
@@ -28,6 +32,7 @@ const STORAGE_KEYS = {
   soundPack: 'manhuaOst.soundPack',
   audioSourceMode: 'manhuaOst.audioSourceMode',
   vlmSettings: 'manhuaOst.vlmSettings',
+  lyriaSettings: 'manhuaOst.lyriaSettings',
 } as const;
 
 export default defineBackground({
@@ -61,26 +66,16 @@ export default defineBackground({
     let audioSourceMode: AudioSourceMode = 'webaudio';
     let youtubeLibraryVersion = 0;
     let userManuallyPickedPack = false;
+    let latestPanelsManifest: {
+      url: string;
+      refererUrl: string;
+      panels: PanelImageDescriptor[];
+    } | null = null;
+
     let customStemSummary: CustomStemSummary = {
       murim: {},
       dungeon: {},
       thriller: {},
-    };
-
-    const syncExternalMusicBus = (): void => {
-      // Coupe les stems musicaux Web Audio uniquement quand le mode YouTube est choisi
-      // ET qu'une Sidebar hébergeant le double lecteur YouTube est ouverte.
-      // Si l'utilisateur ferme la Sidebar par mégarde, Web Audio reprend le relais sans silence !
-      const ytTakingOver = audioSourceMode === 'youtube' && youtubeHostPorts.size > 0;
-      mixer.setExternalMusicMuted(ytTakingOver);
-    };
-
-    const refreshCustomStemSummary = async (): Promise<void> => {
-      try {
-        customStemSummary = await scoreDb.getCustomStemSummary();
-      } catch {
-        // Ignoré
-      }
     };
 
     const broadcastState = (): void => {
@@ -96,6 +91,93 @@ export default defineBackground({
           controlPorts.delete(port);
           youtubeHostPorts.delete(port);
         }
+      }
+    };
+
+    const lyriaService = new LyriaMusicService({
+      initialSettings: DEFAULT_LYRIA_SETTINGS,
+      db: scoreDb,
+      mixer,
+      slicer: slicerClient,
+      onStateChanged: () => {
+        broadcastState();
+      },
+    });
+
+    const resolveCurrentPanelForLyria = (): { url: string; refererUrl: string } | null => {
+      if (!latestPanelsManifest || latestPanelsManifest.panels.length === 0) {
+        return null;
+      }
+      const targetIdx = orchestrator.getState().position?.imageIndex ?? 0;
+      const matched =
+        latestPanelsManifest.panels.find((p) => p.index === targetIdx) ??
+        latestPanelsManifest.panels[Math.min(targetIdx, latestPanelsManifest.panels.length - 1)] ??
+        latestPanelsManifest.panels[0];
+      if (!matched) return null;
+      return {
+        url: matched.url,
+        refererUrl: latestPanelsManifest.refererUrl,
+      };
+    };
+
+    /**
+     * Coordonne les 3 moteurs musicaux (Web Audio Stems / Streaming YouTube / Lyria 3.5 IA)
+     * tout en garantissant zéro silence pendant le chargement ou la fermeture de la Sidebar.
+     */
+    const syncMusicSources = (crossfadeSec?: number): void => {
+      const mixerSnap = mixer.getSnapshot();
+      const orchSnap = orchestrator.getState();
+      const apiKey = visionPipeline.getSettings().geminiApiKey;
+
+      if (audioSourceMode === 'youtube') {
+        mixer.stopLyriaPlayback(0.4);
+        const ytTakingOver = youtubeHostPorts.size > 0;
+        mixer.setExternalMusicMuted(ytTakingOver);
+        void lyriaService.syncScene({
+          audioSourceMode,
+          packId: mixerSnap.soundPack,
+          mood: mixerSnap.currentMood,
+          apiKey,
+        });
+        return;
+      }
+
+      if (audioSourceMode === 'lyria') {
+        void lyriaService
+          .syncScene({
+            audioSourceMode,
+            packId: mixerSnap.soundPack,
+            mood: mixerSnap.currentMood,
+            crossfadeSec,
+            apiKey,
+            activeCueLabel: orchSnap.activeChapter?.activeCueLabel ?? null,
+            currentPanel: resolveCurrentPanelForLyria(),
+          })
+          .then((lyriaTookOver) => {
+            if (audioSourceMode === 'lyria') {
+              mixer.setExternalMusicMuted(lyriaTookOver);
+              broadcastState();
+            }
+          });
+        return;
+      }
+
+      // Mode 'webaudio' (stems procéduraux ou fichiers .ogg/.mp3 personnalisés)
+      mixer.stopLyriaPlayback(0.4);
+      mixer.setExternalMusicMuted(false);
+      void lyriaService.syncScene({
+        audioSourceMode,
+        packId: mixerSnap.soundPack,
+        mood: mixerSnap.currentMood,
+        apiKey,
+      });
+    };
+
+    const refreshCustomStemSummary = async (): Promise<void> => {
+      try {
+        customStemSummary = await scoreDb.getCustomStemSummary();
+      } catch {
+        // Ignoré
       }
     };
 
@@ -119,11 +201,13 @@ export default defineBackground({
               ambient: transition.ambient,
               sfx: transition.sfx,
             });
+            syncMusicSources(transition.crossfadeSec);
           } else if (nextPack && nextPack !== mixer.getSnapshot().soundPack) {
             mixer.crossfadeTo(mixer.getSnapshot().currentMood, {
               packId: nextPack,
               crossfadeSec: 1.6,
             });
+            syncMusicSources(1.6);
           }
           broadcastState();
         },
@@ -139,6 +223,9 @@ export default defineBackground({
         audioSourceMode,
         youtubeSidebarReady: youtubeHostPorts.size > 0,
         youtubeLibraryVersion,
+        lyriaSettings: lyriaService.getSettings(),
+        lyriaStatus: lyriaService.getStatus(),
+        lyriaLibraryVersion: lyriaService.getLibraryVersion(),
         currentMood: mixerSnap.currentMood,
         candidateMood: orchSnap.candidateMood,
         candidateDwellMs: orchSnap.candidateDwellMs,
@@ -158,7 +245,7 @@ export default defineBackground({
 
     window.__manhuaOstUnlockAudio = async () => {
       const running = await mixer.unlockAndStart();
-      syncExternalMusicBus();
+      syncMusicSources();
       broadcastState();
       return running;
     };
@@ -171,7 +258,10 @@ export default defineBackground({
     browser.commands?.onCommand.addListener((command) => {
       if (command === 'toggle-ost-playback') {
         const nextPlaying = !mixer.getSnapshot().isPlaying;
-        void mixer.setPlaying(nextPlaying).then(() => broadcastState());
+        void mixer.setPlaying(nextPlaying).then(() => {
+          syncMusicSources();
+          broadcastState();
+        });
       } else if (command === 'toggle-ost-muffle') {
         mixer.setMuffleOverride(!mixer.getSnapshot().muffleOverride);
         broadcastState();
@@ -185,6 +275,7 @@ export default defineBackground({
         STORAGE_KEYS.soundPack,
         STORAGE_KEYS.audioSourceMode,
         STORAGE_KEYS.vlmSettings,
+        STORAGE_KEYS.lyriaSettings,
       ])
       .then(async (stored) => {
         const vol = stored[STORAGE_KEYS.masterVolume];
@@ -196,9 +287,12 @@ export default defineBackground({
           mixer.setSfxVolume(sfxVol);
         }
         const savedSourceMode = stored[STORAGE_KEYS.audioSourceMode];
-        if (savedSourceMode === 'webaudio' || savedSourceMode === 'youtube') {
+        if (
+          savedSourceMode === 'webaudio' ||
+          savedSourceMode === 'youtube' ||
+          savedSourceMode === 'lyria'
+        ) {
           audioSourceMode = savedSourceMode;
-          syncExternalMusicBus();
         }
         const pack = stored[STORAGE_KEYS.soundPack];
         if (pack === 'murim' || pack === 'dungeon' || pack === 'thriller') {
@@ -220,6 +314,15 @@ export default defineBackground({
             await ensureLocalVlmOriginRules(savedVlm.ollamaBaseUrl);
           }
         }
+
+        const savedLyria = stored[STORAGE_KEYS.lyriaSettings] as
+          | Partial<LyriaSettings>
+          | undefined;
+        if (savedLyria && typeof savedLyria === 'object') {
+          await lyriaService.updateSettings(savedLyria);
+        }
+
+        syncMusicSources();
         broadcastState();
       })
       .catch(() => {
@@ -246,6 +349,11 @@ export default defineBackground({
               break;
             }
             case 'CHAPTER_PANELS_MANIFEST': {
+              latestPanelsManifest = {
+                url: msg.url,
+                refererUrl: msg.refererUrl,
+                panels: msg.panels,
+              };
               void visionPipeline.onChapterPanelsManifest({
                 url: msg.url,
                 title: msg.title,
@@ -264,6 +372,7 @@ export default defineBackground({
                   ambient: transition.ambient,
                   sfx: transition.sfx,
                 });
+                syncMusicSources(transition.crossfadeSec);
               }
               broadcastState();
               break;
@@ -305,7 +414,7 @@ export default defineBackground({
             }
             case 'UNLOCK_AND_START': {
               void mixer.unlockAndStart().then(() => {
-                syncExternalMusicBus();
+                syncMusicSources();
                 broadcastState();
               });
               break;
@@ -313,14 +422,14 @@ export default defineBackground({
             case 'TOGGLE_PLAYBACK': {
               const nextPlaying = !mixer.getSnapshot().isPlaying;
               void mixer.setPlaying(nextPlaying).then(() => {
-                syncExternalMusicBus();
+                syncMusicSources();
                 broadcastState();
               });
               break;
             }
             case 'SET_AUDIO_SOURCE_MODE': {
               audioSourceMode = msg.mode;
-              syncExternalMusicBus();
+              syncMusicSources();
               void browser.storage.local.set({
                 [STORAGE_KEYS.audioSourceMode]: audioSourceMode,
               });
@@ -333,12 +442,71 @@ export default defineBackground({
               } else {
                 youtubeHostPorts.delete(port);
               }
-              syncExternalMusicBus();
+              syncMusicSources();
               broadcastState();
               break;
             }
             case 'NOTIFY_YOUTUBE_LIBRARY_CHANGED': {
               youtubeLibraryVersion += 1;
+              broadcastState();
+              break;
+            }
+            case 'UPDATE_LYRIA_SETTINGS': {
+              void (async () => {
+                await lyriaService.updateSettings(msg.settings);
+                await browser.storage.local.set({
+                  [STORAGE_KEYS.lyriaSettings]: lyriaService.getSettings(),
+                });
+                syncMusicSources();
+                broadcastState();
+              })();
+              break;
+            }
+            case 'LYRIA_GENERATE_MOOD': {
+              const mixerSnap = mixer.getSnapshot();
+              const targetPack = msg.packId ?? mixerSnap.soundPack;
+              const targetMood = msg.mood ?? mixerSnap.currentMood;
+              const apiKey = visionPipeline.getSettings().geminiApiKey;
+
+              void (async () => {
+                await mixer.unlockAndStart();
+                await lyriaService.generateTrackForMood({
+                  packId: targetPack,
+                  mood: targetMood,
+                  apiKey,
+                  customPrompt: msg.customPrompt,
+                  activeCueLabel: orchestrator.getState().activeChapter?.activeCueLabel ?? null,
+                  currentPanel: resolveCurrentPanelForLyria(),
+                  forceNewTake: true,
+                });
+                await browser.storage.local.set({
+                  [STORAGE_KEYS.lyriaSettings]: lyriaService.getSettings(),
+                });
+                syncMusicSources();
+                broadcastState();
+              })();
+              break;
+            }
+            case 'LYRIA_PREGENERATE_PACK': {
+              const targetPack = msg.packId ?? mixer.getSnapshot().soundPack;
+              const apiKey = visionPipeline.getSettings().geminiApiKey;
+              void lyriaService
+                .pregenerateMissingMoodsForPack({ packId: targetPack, apiKey })
+                .then(() => {
+                  syncMusicSources();
+                  broadcastState();
+                });
+              break;
+            }
+            case 'LYRIA_CANCEL_GENERATION': {
+              lyriaService.cancelGeneration();
+              syncMusicSources();
+              broadcastState();
+              break;
+            }
+            case 'NOTIFY_LYRIA_LIBRARY_CHANGED': {
+              lyriaService.bumpLibraryVersion();
+              syncMusicSources(0.9);
               broadcastState();
               break;
             }
@@ -361,6 +529,7 @@ export default defineBackground({
                 packId,
                 crossfadeSec: 1.4,
               });
+              syncMusicSources(1.4);
               void browser.storage.local.set({ [STORAGE_KEYS.soundPack]: packId });
               broadcastState();
               break;
@@ -374,6 +543,7 @@ export default defineBackground({
                   ambient: transition.ambient,
                   sfx: transition.sfx,
                 });
+                syncMusicSources(transition.crossfadeSec ?? 1.2);
               }
               broadcastState();
               break;
@@ -386,7 +556,7 @@ export default defineBackground({
             }
             case 'TRIGGER_SFX_PREVIEW': {
               void mixer.unlockAndStart().then(() => {
-                syncExternalMusicBus();
+                syncMusicSources();
                 mixer.triggerSfx(msg.sfx, { force: true });
                 broadcastState();
               });
@@ -407,6 +577,7 @@ export default defineBackground({
                 if (msg.settings.ollamaBaseUrl) {
                   await ensureLocalVlmOriginRules(msg.settings.ollamaBaseUrl);
                 }
+                syncMusicSources();
                 broadcastState();
                 const canAutoAnalyze =
                   fullSettings.mode === 'ollama' ||
@@ -443,7 +614,7 @@ export default defineBackground({
         port.onDisconnect.addListener(() => {
           controlPorts.delete(port);
           if (youtubeHostPorts.delete(port)) {
-            syncExternalMusicBus();
+            syncMusicSources();
             broadcastState();
           }
         });

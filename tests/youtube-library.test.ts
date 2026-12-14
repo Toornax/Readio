@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_LYRIA_SETTINGS,
   DEFAULT_VLM_SETTINGS,
   type OrchestratorSnapshot,
   type SceneMood,
@@ -25,6 +26,19 @@ function makeSnapshot(overrides: Partial<OrchestratorSnapshot>): OrchestratorSna
     audioSourceMode: 'youtube',
     youtubeSidebarReady: true,
     youtubeLibraryVersion: 0,
+    lyriaSettings: DEFAULT_LYRIA_SETTINGS,
+    lyriaStatus: {
+      phase: 'idle',
+      activeTrackId: null,
+      activeTrackTitle: null,
+      activeDeck: 'A',
+      generatingKey: null,
+      batchProgress: null,
+      cachedMoodsForActivePack: 0,
+      totalCachedTracks: 0,
+      message: 'OK',
+    },
+    lyriaLibraryVersion: 0,
     isPlaying: true,
     masterVolume: 0.8,
     sfxVolume: 0.65,

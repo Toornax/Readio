@@ -76,3 +76,12 @@ pnpm lint:ext
 - **Bibliothèque persistante d'URLs YouTube par Style (`src/youtube/youtube-presets.ts` & `Dexie.js` v3)**
   - Livrée avec **29 pistes instrumentales pré-vérifiées via `oEmbed`** couvrant les 3 styles (*Murim / Xianxia*, *Système / Donjon*, *Thriller / Occulte*) × 6 émotions.
   - Ajout de liens YouTube (`watch?v=...`, `youtu.be/...`, timestamps `?t=45s`, playlists), vérification `oEmbed` instantanée, et sauvegarde/partage via **⬇ Exporter JSON** / **⬆ Importer JSON**.
+
+## Mode Génération Musicale IA Google Lyria 3.5 (`v0.4.0`)
+
+- **Client multimodal Gemini Interactions API (`src/lyria/lyria-client.ts` & `src/lyria/lyria-prompts.ts`)**
+  - Supporte **`lyria-3-clip-preview`** (*boucles OST 30 s à faible latence, 48 kHz stéréo*) et **`lyria-3.5`** (*morceaux complets ~2 min, 44.1 kHz stéréo*) via `POST https://generativelanguage.googleapis.com/v1beta/interactions` en partageant la clé API Google AI Studio de la Vision IA.
+  - **Inspiration multimodale par la planche** : peut joindre automatiquement une vignette WebP `512 px` de la planche de manhua en cours de lecture + le contexte de scène VLM à la matrice de 18 directions musicales (*3 Univers × 6 Émotions*, `100 % Instrumental` par défaut).
+- **Double Platine Lyria native dans l'`Event Page` & Pont Zéro-Silence (`src/audio/lyria-deck-controller.ts` & `src/lyria/lyria-orchestrator.ts`)**
+  - Décodage Web Audio natif (`decodeAudioData` + adoucissement cosinus des bords de boucle) traversant le `BiquadFilterNode` passe-bas (**920 Hz** en *Flashback*, **780 Hz** en *Sourdine*) et superposé aux bruitages Web Audio — continue de jouer sans coupure entre deux chapitres **même si la Sidebar est fermée**.
+  - **Cache `IndexedDB` (`Dexie.js` v4 `lyriaTracks`) & Pont Zéro-Silence** : pendant les quelques secondes de la toute première composition d'une émotion, les stems Web Audio maintiennent l'ambiance sans silence puis enchaînent en fondu exponentiel dès réception du MP3 ; toutes les lectures suivantes de cette émotion sont servies instantanément (`0 ms`, `0 $`) depuis `IndexedDB`, avec sélection de prises et export **⬇ `.mp3`**.

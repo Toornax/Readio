@@ -10,6 +10,7 @@ import {
   type StemWeights,
 } from '@/shared/protocol';
 import { AmbientSfxEngine } from './ambient-sfx-engine';
+import { LyriaDeckController } from './lyria-deck-controller';
 import { synthesizePackStems, type StemBufferSet } from './stem-synthesizer';
 
 const EPSILON_GAIN = 0.0001;
@@ -60,6 +61,7 @@ export class DualDeckMixer {
   private decks: Record<DeckId, LiveDeck> | null = null;
   private stemCache = new Map<SoundPackId, StemBufferSet>();
   private readonly sfxEngine = new AmbientSfxEngine();
+  private readonly lyriaDecks = new LyriaDeckController();
   private customStemLoader: CustomStemLoader | null = null;
 
   private activeDeckId: DeckId = 'A';
@@ -252,7 +254,39 @@ export class DualDeckMixer {
       }
     }
     this.sfxEngine.trimMemoryCache();
+    this.lyriaDecks.trimCache();
     return evicted;
+  }
+
+  /**
+   * Joue ou enchaîne en fondu exponentiel une piste MP3/WAV générée par Lyria 3.5 / Lyria 3 Clip
+   * tout en coupant les stems procéduraux internes et en conservant le filtre passe-bas + SFX !
+   */
+  public async playLyriaTrack(
+    trackId: string,
+    audioData: ArrayBuffer,
+    crossfadeSec = 1.6,
+  ): Promise<DeckId> {
+    this.ensureAudioGraph();
+    this.setExternalMusicMuted(true);
+    return this.lyriaDecks.playOrCrossfadeTrack(trackId, audioData, crossfadeSec);
+  }
+
+  public stopLyriaPlayback(fadeSec = 0.45): void {
+    this.lyriaDecks.fadeOutAndStop(fadeSec);
+  }
+
+  public getLyriaPlaybackState(): {
+    activeDeck: DeckId;
+    activeTrackId: string | null;
+    isActive: boolean;
+  } {
+    const st = this.lyriaDecks.getState();
+    return {
+      activeDeck: st.activeDeck,
+      activeTrackId: st.activeTrackId,
+      isActive: st.isActive,
+    };
   }
 
   public getAudioState(): 'uninitialized' | 'suspended' | 'running' {
@@ -434,6 +468,7 @@ export class DualDeckMixer {
     this.transportAnchorTime = ctx.currentTime;
 
     this.sfxEngine.attach(ctx, filter);
+    this.lyriaDecks.attach(ctx, filter);
 
     this.decks = {
       A: this.createEmptyDeck(ctx, musicBus, 'A'),

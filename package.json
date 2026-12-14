@@ -1,6 +1,6 @@
 {
   "name": "manhua-adaptive-ost",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Extension Firefox Manifest V3 — Bande-son adaptative temps réel sans coupure inter-chapitres pour la lecture de manhuas/webtoons",
   "private": true,
   "type": "module",
