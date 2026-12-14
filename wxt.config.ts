@@ -8,7 +8,7 @@ export default defineConfig({
     name: 'Manhua Adaptive OST',
     description:
       'Bande-son adaptative temps réel (Web Audio Stems, Génération Musicale Google Lyria 3.5, Streaming YouTube & Vision IA) sans coupure inter-chapitres.',
-    version: '0.4.0',
+    version: '0.4.1',
     browser_specific_settings: {
       gecko: {
         id: 'manhua-ost@manhua-adaptive.dev',

@@ -39,6 +39,11 @@ async function processPanelsToWebpSlices(req: SlicerWorkerRequest): Promise<Enco
     for (const item of req.panels) {
       try {
         const bmp = await createImageBitmap(item.blob);
+        // Ignore les placeholders lazy-load 1x1 ou mini-spinners (< 160x120)
+        if (bmp.width < 160 || bmp.height < 120) {
+          bmp.close();
+          continue;
+        }
         bitmaps.set(item.imageIndex, bmp);
         dimensions.push({
           imageIndex: item.imageIndex,

@@ -284,7 +284,12 @@ export function slicesToMergedScoreCues(
 ): ScoreCue[] {
   if (slices.length === 0) return [];
   const predMap = new Map(predictions.map((p) => [p.sliceIndex, p]));
-  const sortedSlices = [...slices].sort((a, b) => a.sliceIndex - b.sliceIndex);
+  const sortedSlices = [...slices].sort(
+    (a, b) =>
+      a.startImage - b.startImage ||
+      a.startRatio - b.startRatio ||
+      a.sliceIndex - b.sliceIndex,
+  );
 
   const merged: ScoreCue[] = [];
 
@@ -297,9 +302,16 @@ export function slicesToMergedScoreCues(
     };
 
     const prev = merged[merged.length - 1];
-    if (prev && prev.mood === pred.mood) {
-      prev.endImage = slice.endImage;
-      prev.endRatio = slice.endRatio;
+    const isContiguous = prev !== undefined && slice.startImage <= prev.endImage + 1;
+
+    if (prev && isContiguous && prev.mood === pred.mood) {
+      if (
+        slice.endImage > prev.endImage ||
+        (slice.endImage === prev.endImage && slice.endRatio > prev.endRatio)
+      ) {
+        prev.endImage = slice.endImage;
+        prev.endRatio = slice.endRatio;
+      }
       prev.intensity = Number(Math.max(prev.intensity, pred.intensity).toFixed(2));
       if ((!prev.ambient || prev.ambient === 'none') && pred.ambient && pred.ambient !== 'none') {
         prev.ambient = pred.ambient;

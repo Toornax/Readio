@@ -108,13 +108,27 @@ export class HysteresisOrchestrator {
     this.activeScore = score;
     this.resetCandidate();
 
-    if (this.manualMoodOverride !== null || !this.lastPosition) {
+    if (this.manualMoodOverride !== null) {
       return null;
     }
 
-    const cue = findCueAtPosition(score, this.lastPosition);
+    const pos: ReadingPosition = this.lastPosition ?? {
+      imageIndex: 0,
+      heightRatio: 0,
+      totalImages: 1,
+      loadedImages: 1,
+      scrollVelocityPxPerSec: 0,
+      progressRatio: 0,
+      timestamp: Date.now(),
+    };
+
+    const prevCue = this.activeCue;
+    const cue = findCueAtPosition(score, pos);
     this.activeCue = cue;
-    if (cue.mood !== this.currentMood) {
+
+    const moodChanged = cue.mood !== this.currentMood;
+    const ambientChanged = (prevCue?.ambient ?? 'none') !== (cue.ambient ?? 'none');
+    if (!this.hasLockedInitialCue || moodChanged || ambientChanged) {
       this.currentMood = cue.mood;
       this.hasLockedInitialCue = true;
       return this.buildTransitionFromCue(cue);

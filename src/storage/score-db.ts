@@ -25,6 +25,10 @@ export interface CachedChapterScoreRecord {
   isComplete: boolean;
   analyzedSlices: number;
   totalSlices: number;
+  /** Nombre de planches distinctes effectivement analysées (détecte les chapitres lazy-load incomplets) */
+  coveredPanelCount?: number;
+  /** Plus grand index de planche analysé */
+  maxPanelIndex?: number;
   score: ChapterScore;
   updatedAt: number;
 }

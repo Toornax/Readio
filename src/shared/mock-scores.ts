@@ -195,6 +195,7 @@ export function toScalarPosition(imageIndex: number, heightRatio: number): numbe
 
 export function findCueAtPosition(score: ChapterScore, position: ReadingPosition): ScoreCue {
   const scalar = toScalarPosition(position.imageIndex, position.heightRatio);
+  let lastPrecedingCue: ScoreCue | null = null;
 
   for (const cue of score.cues) {
     const start = toScalarPosition(cue.startImage, cue.startRatio);
@@ -202,7 +203,10 @@ export function findCueAtPosition(score: ChapterScore, position: ReadingPosition
     if (scalar >= start && scalar <= end) {
       return cue;
     }
+    if (scalar >= start) {
+      lastPrecedingCue = cue;
+    }
   }
 
-  return score.cues[score.cues.length - 1]!;
+  return lastPrecedingCue ?? score.cues[0]!;
 }

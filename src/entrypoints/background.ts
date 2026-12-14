@@ -363,6 +363,7 @@ export default defineBackground({
               break;
             }
             case 'READING_POSITION': {
+              visionPipeline.notifyReadingPosition(msg.url, msg.position.imageIndex);
               const transition = orchestrator.onReadingPosition(msg.url, msg.position);
               mixer.setContemplativeReading(orchestrator.getState().isContemplativeReading);
               if (transition) {

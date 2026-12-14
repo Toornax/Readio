@@ -65,29 +65,45 @@ export class ImageSlicerClient {
     refererUrl: string,
   ): Promise<WorkerPanelBlobInput[]> {
     const urls = panels.map((p) => p.url);
+    const MAX_CONCURRENCY = 4;
 
     return withImageRefererRules(urls, refererUrl, async () => {
-      const results = await Promise.all(
-        panels.map(async (panel): Promise<WorkerPanelBlobInput | null> => {
+      const results: Array<WorkerPanelBlobInput | null> = new Array(panels.length).fill(null);
+      let cursor = 0;
+
+      const runWorker = async (): Promise<void> => {
+        while (cursor < panels.length) {
+          const i = cursor++;
+          const panel = panels[i]!;
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 15000);
           try {
             const response = await fetch(panel.url, {
               credentials: 'omit',
               cache: 'force-cache',
+              signal: controller.signal,
             });
-            if (!response.ok) return null;
+            if (!response.ok) continue;
             const blob = await response.blob();
-            // SVG non supporté directement par createImageBitmap sur certains moteurs :
-            // on convertit uniquement les blobs image non vides
-            if (blob.size === 0) return null;
-            return {
+            // Filtre les placeholders 1x1 minuscules (< 256 octets) ou vides
+            if (blob.size < 256) continue;
+            results[i] = {
               imageIndex: panel.index,
               blob,
             };
           } catch {
-            return null;
+            // Planche inaccessible ignorée sans bloquer le lot
+          } finally {
+            clearTimeout(timer);
           }
-        }),
+        }
+      };
+
+      const workers = Array.from(
+        { length: Math.min(MAX_CONCURRENCY, panels.length) },
+        () => runWorker(),
       );
+      await Promise.all(workers);
 
       return results.filter((item): item is WorkerPanelBlobInput => item !== null);
     });
