@@ -1,9 +1,10 @@
-import type {
-  ChapterScore,
-  PanelImageDescriptor,
-  SoundPackId,
-  VisionStatusSnapshot,
-  VlmSettings,
+import {
+  migrateDeprecatedGeminiModel,
+  type ChapterScore,
+  type PanelImageDescriptor,
+  type SoundPackId,
+  type VisionStatusSnapshot,
+  type VlmSettings,
 } from '@/shared/protocol';
 import { normalizeChapterKey, type ManhuaScoreDatabase } from '@/storage/score-db';
 import { extractPanelUrlsFromHtml } from '@/reader/panel-tracker';
@@ -67,7 +68,10 @@ export class ChapterVisionPipeline {
     callbacks: VisionPipelineCallbacks;
     providerFactory?: (settings: VlmSettings) => VlmProvider | null;
   }) {
-    this.settings = { ...params.initialSettings };
+    this.settings = {
+      ...params.initialSettings,
+      geminiModel: migrateDeprecatedGeminiModel(params.initialSettings.geminiModel),
+    };
     this.db = params.db;
     this.slicer = params.slicer;
     this.callbacks = params.callbacks;
@@ -76,7 +80,7 @@ export class ChapterVisionPipeline {
     this.status = {
       mode: this.settings.mode,
       phase: 'idle',
-      message: 'Mode partition statique / démo actif',
+      message: 'Mode Statique (sans IA) — Choisissez Gemini AI ou Ollama pour analyser le chapitre',
       analyzedSlices: 0,
       totalSlices: 0,
       cachedScoresCount: 0,
@@ -96,20 +100,32 @@ export class ChapterVisionPipeline {
 
   public async updateSettings(patch: Partial<VlmSettings>): Promise<void> {
     const prevMode = this.settings.mode;
-    this.settings = {
+    const merged: VlmSettings = {
       ...this.settings,
       ...patch,
     };
+    merged.geminiModel = migrateDeprecatedGeminiModel(merged.geminiModel);
+    this.settings = merged;
+
+    const statusMsg =
+      this.settings.mode === 'static'
+        ? 'Mode Statique (sans IA) — Choisissez Gemini AI ou Ollama pour analyser le chapitre'
+        : this.settings.mode === 'gemini'
+          ? this.settings.geminiApiKey.trim()
+            ? `Gemini (${this.settings.geminiModel}) prêt`
+            : `Gemini (${this.settings.geminiModel}) — Saisissez votre clé API AI Studio puis cliquez sur Enregistrer`
+          : `Ollama Local (${this.settings.ollamaModel}) sélectionné`;
 
     this.updateStatus({
       mode: this.settings.mode,
       lastConnectionCheck:
         patch.mode && patch.mode !== prevMode ? null : this.status.lastConnectionCheck,
-      phase: this.settings.mode === 'static' ? 'idle' : this.status.phase,
-      message:
-        this.settings.mode === 'static'
-          ? 'Mode partition statique / démo actif'
-          : `Moteur ${this.settings.mode === 'gemini' ? 'Gemini Flash' : 'Ollama Local'} sélectionné`,
+      phase:
+        this.settings.mode === 'static' ||
+        (this.settings.mode === 'gemini' && !this.settings.geminiApiKey.trim())
+          ? 'idle'
+          : this.status.phase,
+      message: statusMsg,
     });
   }
 

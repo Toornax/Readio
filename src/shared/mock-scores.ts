@@ -122,79 +122,68 @@ export const STATIC_CHAPTER_SCORES: ChapterScore[] = [
   },
 ];
 
-export function buildFallbackAdaptiveScore(totalImages: number, url: string): ChapterScore {
-  const count = Math.max(5, totalImages);
-  const idx = (fraction: number) => Math.min(count - 1, Math.floor(count * fraction));
+/**
+ * Indique si l'URL correspond au lecteur de démonstration local (`test-reader/chapter-1.html` ou `localhost:4173`).
+ * Empêche un vrai site de manhua (ex: `.../chapter-14` ou `.../chapter-102`) de déclencher la partition de démo !
+ */
+export function isLocalDemoReaderUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const isLocalHost =
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.protocol === 'file:';
+    if (!isLocalHost && !parsed.pathname.includes('/test-reader/')) {
+      return false;
+    }
+    return /\/(?:test-reader\/)?chapter-[12](?:\.html)?$/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
 
+/**
+ * Partition neutre utilisée sur les vrais sites tant que la Vision IA est sur « Statique »
+ * (ou pendant les premières millisecondes avant le Fast-Start VLM).
+ * Ne force aucun faux combat ni bruitage artificiel.
+ */
+export function buildFallbackAdaptiveScore(_totalImages: number, url: string): ChapterScore {
   return {
-    id: 'fallback-adaptive-score',
-    title: 'Partition démo adaptative (auto-indexée)',
+    id: 'static-neutral-score',
+    title: 'Mode Statique (sans IA)',
     urlPattern: url,
     recommendedPack: 'murim',
     cues: [
       {
-        id: 'fb-calm',
-        label: 'Ouverture & mise en place',
+        id: 'static-calm-default',
+        label: 'Lecture calme — Activez Vision IA (Gemini Hydrogen / Ollama) pour détecter les scènes',
         mood: 'calm',
         startImage: 0,
         startRatio: 0,
-        endImage: idx(0.22),
+        endImage: 99999,
         endRatio: 1,
         intensity: 0.75,
-        ambient: 'wind',
-      },
-      {
-        id: 'fb-mystery',
-        label: 'Intrigue & exploration',
-        mood: 'mystery',
-        startImage: idx(0.22) + 1,
-        startRatio: 0,
-        endImage: idx(0.45),
-        endRatio: 1,
-        intensity: 0.85,
         ambient: 'none',
-      },
-      {
-        id: 'fb-tension',
-        label: 'Montée dramatique',
-        mood: 'tension',
-        startImage: idx(0.45) + 1,
-        startRatio: 0,
-        endImage: idx(0.68),
-        endRatio: 1,
-        intensity: 0.9,
-        sfx: 'heartbeat_thud',
-      },
-      {
-        id: 'fb-combat',
-        label: 'Climax & affrontement',
-        mood: 'combat',
-        startImage: idx(0.68) + 1,
-        startRatio: 0,
-        endImage: idx(0.88),
-        endRatio: 1,
-        intensity: 1.0,
-        sfx: 'sword_clash',
-      },
-      {
-        id: 'fb-triumph',
-        label: 'Résolution / Cliffhanger',
-        mood: 'triumph',
-        startImage: idx(0.88) + 1,
-        startRatio: 0,
-        endImage: 9999,
-        endRatio: 1,
-        intensity: 0.85,
-        sfx: 'qi_surge',
       },
     ],
   };
 }
 
 export function resolveScoreForUrl(url: string, totalImages: number): ChapterScore {
-  const matched = STATIC_CHAPTER_SCORES.find((score) => url.includes(score.urlPattern));
-  if (matched) {
-    return matched;
+  if (isLocalDemoReaderUrl(url)) {
+    const pathname = (() => {
+      try {
+        return new URL(url).pathname.toLowerCase();
+      } catch {
+        return url.toLowerCase();
+      }
+    })();
+    if (/chapter-1(?:\.html)?$/i.test(pathname)) {
+      return STATIC_CHAPTER_SCORES[0]!;
+    }
+    if (/chapter-2(?:\.html)?$/i.test(pathname)) {
+      return STATIC_CHAPTER_SCORES[1]!;
+    }
   }
   return buildFallbackAdaptiveScore(totalImages, url);
 }

@@ -223,6 +223,27 @@ describe('Chef d’orchestre — Hystérésis 2s, anti-zapping et continuité in
     expect(orch.getState().currentMood).toBe('combat');
     expect(orch.getState().activeChapter?.chapterTransitionsCount).toBe(1);
   });
+
+  it('ne déclenche aucun faux combat en mode Statique sur un vrai site externe contenant "chapter-1" dans son URL', () => {
+    const orch = new HysteresisOrchestrator({ requiredDwellMs: 2000 });
+    const externalUrl = 'https://real-manhua-reader.example/series/chapter-14';
+    orch.onChapterHello({ url: externalUrl, title: 'Chapitre 14 — Dialogue paisible', totalImages: 65 });
+
+    const firstTick = orch.onReadingPosition(
+      externalUrl,
+      makePosition({ imageIndex: 0, heightRatio: 0.2, totalImages: 65, timestamp: 1000 }),
+    );
+    expect(firstTick?.mood).toBe('calm');
+    expect(orch.getState().activeChapter?.scoreId).toBe('static-neutral-score');
+
+    // Même aux planches #25 et #50 (75% du chapitre), aucun faux combat n'est inventé sans Vision IA
+    orch.onReadingPosition(
+      externalUrl,
+      makePosition({ imageIndex: 50, heightRatio: 0.5, totalImages: 65, timestamp: 5000 }),
+    );
+    expect(orch.getState().currentMood).toBe('calm');
+    expect(orch.getState().candidateMood).toBeNull();
+  });
 });
 
 describe('Moteur Web Audio — Synthèse de Stems & Mixeur Double Platine', () => {

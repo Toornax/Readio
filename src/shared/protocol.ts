@@ -196,10 +196,43 @@ export interface VlmSettings {
   prefetchNextChapter: boolean;
 }
 
+export const GEMINI_RECOMMENDED_MODELS = [
+  {
+    id: 'gemini-4-hydrogen',
+    shortLabel: 'Hydrogen (Recommandé)',
+    description: 'Gemini 4 Hydrogen — Rapide, multimodal 1M, niveau gratuit & payant AI Studio',
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    shortLabel: '3.5 Flash-Lite',
+    description: 'Gemini 3.5 Flash-Lite — Ultra-économique pour gros volumes de chapitres',
+  },
+  {
+    id: 'gemini-3.8-flash',
+    shortLabel: '3.8 Flash',
+    description: 'Gemini 3.8 Flash — Génération précédente Flash',
+  },
+] as const;
+
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-preview',
+  'gemini-2.0-flash',
+  'gemini-1.5-flash',
+]);
+
+export function migrateDeprecatedGeminiModel(rawModel: string | undefined | null): string {
+  const trimmed = (rawModel ?? '').trim();
+  if (!trimmed || DEPRECATED_GEMINI_MODELS.has(trimmed.toLowerCase())) {
+    return 'gemini-4-hydrogen';
+  }
+  return trimmed;
+}
+
 export const DEFAULT_VLM_SETTINGS: VlmSettings = {
   mode: 'static',
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-4-hydrogen',
   ollamaBaseUrl: 'http://127.0.0.1:11434',
   ollamaModel: 'qwen2.5vl:7b',
   ollamaFormat: 'ollama-native',

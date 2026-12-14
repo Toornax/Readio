@@ -109,18 +109,26 @@ describe('Adaptateurs VLM — Parsing JSON tolérant, Gemini 2.5 Flash & Ollama 
     expect(mergedCues[1]?.endImage).toBe(9999);
   });
 
-  it('envoie les requêtes structurées attendues vers Gemini 2.5 Flash et Ollama Local', async () => {
+  it('migre automatiquement vers Gemini 4 Hydrogen (thinkingLevel LOW, filtrage thought) et interroge Ollama Local', async () => {
     const slice = makeFakeSlice(0, 0, 1);
+    let capturedGeminiUrl = '';
+    let capturedGeminiBody: Record<string, unknown> | null = null;
 
-    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const urlStr = String(url);
       if (urlStr.includes('generativelanguage.googleapis.com')) {
+        capturedGeminiUrl = urlStr;
+        capturedGeminiBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
         return new Response(
           JSON.stringify({
             candidates: [
               {
                 content: {
                   parts: [
+                    {
+                      thought: true,
+                      text: 'Analyse interne du portail et de la posture...',
+                    },
                     {
                       text: JSON.stringify({
                         recommendedPack: 'dungeon',
@@ -172,11 +180,21 @@ describe('Adaptateurs VLM — Parsing JSON tolérant, Gemini 2.5 Flash & Ollama 
 
     vi.stubGlobal('fetch', fetchMock);
 
+    expect(DEFAULT_VLM_SETTINGS.geminiModel).toBe('gemini-4-hydrogen');
+
+    // Même si un ancien profil stockait 'gemini-2.5-flash' (déprécié), il migre vers 'gemini-4-hydrogen'
     const gemini = new GeminiFlashProvider({
       geminiApiKey: 'test-key-123',
       geminiModel: 'gemini-2.5-flash',
     });
+    expect(gemini.modelName).toBe('gemini-4-hydrogen');
+
     const geminiRes = await gemini.analyzeSlices([slice]);
+    expect(capturedGeminiUrl).toContain('/models/gemini-4-hydrogen:generateContent');
+    const genCfg = (capturedGeminiBody as { generationConfig?: Record<string, unknown> } | null)
+      ?.generationConfig;
+    expect(genCfg?.temperature).toBeUndefined();
+    expect(genCfg?.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
     expect(geminiRes.recommendedPack).toBe('dungeon');
     expect(geminiRes.predictions[0]?.mood).toBe('tension');
 

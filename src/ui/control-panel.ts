@@ -1,5 +1,7 @@
 import {
   AMBIENT_LABELS,
+  GEMINI_RECOMMENDED_MODELS,
+  migrateDeprecatedGeminiModel,
   MOOD_PRESETS,
   PORT_CONTROL,
   SFX_LABELS,
@@ -274,19 +276,20 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
 
         <div class="vlm-tabs">
           <button class="vlm-tab selected" type="button" data-vlm-mode="static">Statique</button>
-          <button class="vlm-tab" type="button" data-vlm-mode="gemini">Gemini Flash</button>
+          <button class="vlm-tab" type="button" data-vlm-mode="gemini">Gemini AI</button>
           <button class="vlm-tab" type="button" data-vlm-mode="ollama">Ollama Local</button>
         </div>
 
         <div class="vlm-config-box" id="vlm-box-gemini">
           <div class="field-group">
-            <label class="field-label" for="input-gemini-key">Clé API Gemini (stockée localement)</label>
+            <label class="field-label" for="input-gemini-key">Clé API Google AI Studio (stockée localement)</label>
             <input class="field-input" id="input-gemini-key" type="password" placeholder="AIza..." autocomplete="off" />
           </div>
           <div class="field-group">
-            <label class="field-label" for="input-gemini-model">Modèle Cloud</label>
-            <input class="field-input" id="input-gemini-model" type="text" value="gemini-2.5-flash" />
+            <label class="field-label" for="input-gemini-model">Modèle Cloud (Gemini 4 Hydrogen recommandé)</label>
+            <input class="field-input" id="input-gemini-model" type="text" value="gemini-4-hydrogen" />
           </div>
+          <div class="detected-models" id="gemini-preset-models"></div>
         </div>
 
         <div class="vlm-config-box" id="vlm-box-ollama">
@@ -324,7 +327,7 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
           <div class="dwell-fill" id="vlm-progress-fill"></div>
         </div>
         <div class="vlm-status-line" id="vlm-status-line">
-          <span id="vlm-status-msg">Mode partition statique / démo actif</span>
+          <span id="vlm-status-msg">Mode Statique (sans IA) — Choisissez Gemini AI ou Ollama</span>
           <span id="vlm-slices-count"></span>
         </div>
         <div class="vlm-check-msg" id="vlm-check-msg"></div>
@@ -828,6 +831,7 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
   const elVlmBoxOllama = root.querySelector<HTMLElement>('#vlm-box-ollama')!;
   const inputGeminiKey = root.querySelector<HTMLInputElement>('#input-gemini-key')!;
   const inputGeminiModel = root.querySelector<HTMLInputElement>('#input-gemini-model')!;
+  const elGeminiPresetModels = root.querySelector<HTMLElement>('#gemini-preset-models')!;
   const inputOllamaUrl = root.querySelector<HTMLInputElement>('#input-ollama-url')!;
   const selectOllamaFormat = root.querySelector<HTMLSelectElement>('#select-ollama-format')!;
   const inputOllamaModel = root.querySelector<HTMLInputElement>('#input-ollama-model')!;
@@ -850,12 +854,32 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
   const collectVlmFormSettings = (overrideMode?: VlmProviderMode) => ({
     mode: overrideMode ?? selectedVlmMode,
     geminiApiKey: inputGeminiKey.value.trim(),
-    geminiModel: inputGeminiModel.value.trim() || 'gemini-2.5-flash',
+    geminiModel: migrateDeprecatedGeminiModel(inputGeminiModel.value),
     ollamaBaseUrl: inputOllamaUrl.value.trim() || 'http://127.0.0.1:11434',
     ollamaFormat: (selectOllamaFormat.value as OllamaApiFormat) || 'ollama-native',
     ollamaModel: inputOllamaModel.value.trim() || 'qwen2.5vl:7b',
     prefetchNextChapter: chkPrefetchNext.checked,
   });
+
+  for (const preset of GEMINI_RECOMMENDED_MODELS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'mood-pill';
+    chip.setAttribute('data-gemini-preset', preset.id);
+    chip.title = preset.description;
+    chip.textContent = preset.shortLabel;
+    chip.addEventListener('click', () => {
+      inputGeminiModel.value = preset.id;
+      elGeminiPresetModels
+        .querySelectorAll<HTMLButtonElement>('[data-gemini-preset]')
+        .forEach((b) => b.classList.toggle('selected', b.getAttribute('data-gemini-preset') === preset.id));
+      send({
+        type: 'UPDATE_VLM_SETTINGS',
+        settings: collectVlmFormSettings(),
+      });
+    });
+    elGeminiPresetModels.appendChild(chip);
+  }
 
   const updateVlmModeBoxes = (vlmMode: VlmProviderMode): void => {
     selectedVlmMode = vlmMode;
@@ -1068,6 +1092,14 @@ export function mountControlPanel({ mode, root }: MountControlPanelOptions): voi
       selectOllamaFormat.value = state.vlmSettings.ollamaFormat;
       inputOllamaModel.value = state.vlmSettings.ollamaModel;
       chkPrefetchNext.checked = state.vlmSettings.prefetchNextChapter;
+      elGeminiPresetModels
+        .querySelectorAll<HTMLButtonElement>('[data-gemini-preset]')
+        .forEach((b) =>
+          b.classList.toggle(
+            'selected',
+            b.getAttribute('data-gemini-preset') === state.vlmSettings.geminiModel,
+          ),
+        );
     }
 
     const vs = state.visionStatus;

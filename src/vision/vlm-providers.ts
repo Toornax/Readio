@@ -1,10 +1,11 @@
-import type {
-  AmbientLoopId,
-  SceneMood,
-  ScoreCue,
-  SfxEventId,
-  SoundPackId,
-  VlmSettings,
+import {
+  migrateDeprecatedGeminiModel,
+  type AmbientLoopId,
+  type SceneMood,
+  type ScoreCue,
+  type SfxEventId,
+  type SoundPackId,
+  type VlmSettings,
 } from '@/shared/protocol';
 import { ensureLocalVlmOriginRules } from './network-rules';
 import type { EncodedStripSlice } from './strip-layout';
@@ -332,7 +333,8 @@ export function slicesToMergedScoreCues(
 }
 
 /**
- * Connecteur Cloud : Google Gemini 2.5 Flash (API REST generateContent avec sortie JSON structurée).
+ * Connecteur Cloud : Google Gemini 4 Hydrogen / Gemini 3.5 Flash-Lite
+ * (API REST generateContent avec sortie JSON structurée et thinkingLevel LOW sur Gemini 4).
  */
 export class GeminiFlashProvider implements VlmProvider {
   public readonly id = 'gemini' as const;
@@ -344,7 +346,7 @@ export class GeminiFlashProvider implements VlmProvider {
 
   constructor(settings: Pick<VlmSettings, 'geminiApiKey' | 'geminiModel'>) {
     this.apiKey = settings.geminiApiKey.trim();
-    this.modelName = settings.geminiModel.trim() || 'gemini-2.5-flash';
+    this.modelName = migrateDeprecatedGeminiModel(settings.geminiModel);
   }
 
   public async analyzeSlices(
@@ -373,6 +375,20 @@ export class GeminiFlashProvider implements VlmProvider {
       });
     }
 
+    const isGemini4 = /^gemini-4\b/i.test(this.modelName);
+    const generationConfig: Record<string, unknown> = {
+      responseMimeType: 'application/json',
+      responseSchema: GEMINI_RESPONSE_SCHEMA,
+    };
+    if (isGemini4) {
+      // Gemini 4 Hydrogen : pas de temperature personnalisée + thinkingLevel LOW pour un Fast-Start < 3 s
+      generationConfig.thinkingConfig = {
+        thinkingLevel: 'LOW',
+      };
+    } else {
+      generationConfig.temperature = 0.2;
+    }
+
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.modelName)}:generateContent`;
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -382,11 +398,7 @@ export class GeminiFlashProvider implements VlmProvider {
       },
       body: JSON.stringify({
         contents: [{ role: 'user', parts }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
-          responseSchema: GEMINI_RESPONSE_SCHEMA,
-        },
+        generationConfig,
       }),
       signal,
     });
@@ -398,11 +410,16 @@ export class GeminiFlashProvider implements VlmProvider {
 
     const payload = (await res.json()) as {
       candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
       }>;
     };
 
-    const text = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+    const partsList = payload.candidates?.[0]?.content?.parts ?? [];
+    const answerPart =
+      partsList.find(
+        (part) => !part.thought && typeof part.text === 'string' && part.text.trim().length > 0,
+      ) ?? partsList[partsList.length - 1];
+    const text = answerPart?.text;
     if (!text) {
       throw new Error('Gemini API a renvoyé une réponse vide');
     }

@@ -48,7 +48,7 @@ pnpm lint:ext
 - **Découpage virtuel & compression WebP `512 × 2000 px` en `Web Worker` (`src/vision/strip-layout.ts` & `src/vision/image-slicer.worker.ts`)**
   - Assemblage virtuel des bandes verticales (même de `15 000 px` de haut) et compression WebP qualité `0.5` sur `OffscreenCanvas` hors du thread Web Audio, avec correspondance exacte `{ startImage, startRatio, endImage, endRatio }`.
 - **Adaptateur VLM Hybride (`src/vision/vlm-providers.ts`)**
-  - **Gemini 2.5 Flash** (`GeminiFlashProvider`) via l'API REST officielle avec sortie JSON structurée (`responseSchema`).
+  - **Gemini 4 Hydrogen** (`gemini-4-hydrogen`, défaut recommandé sur Google AI Studio, `thinkingLevel: LOW`) et **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`) via l'API REST officielle avec sortie JSON structurée (`responseSchema`).
   - **Ollama Local & OpenAI-compatible** (`OllamaLocalProvider`) supportant `/api/chat` (JSON Schema natif + détection automatique des modèles via `/api/tags`) ainsi que `/v1/chat/completions` (LM Studio, llama.cpp, vLLM).
 - **Fast-Start (< 3 s), Cache `Dexie.js` & Pré-analyse à 80 % (`src/vision/analysis-pipeline.ts` & `src/storage/score-db.ts`)**
   - Priorisation du premier lot de tranches (**Fast-Start** : 5 tranches sur Gemini, 3 sur Ollama), analyse du reste du chapitre en tâche de fond, mise en cache par URL normalisée dans `IndexedDB`, et pré-analyse automatique du chapitre suivant dès **80 %** du défilement.
@@ -59,7 +59,7 @@ pnpm lint:ext
   - Détection automatique des pauses de lecture attentives (`> 12 s` sur des bulles denses) adoucissant les percussions de `32 %` sans couper la nappe harmonique, puis restauration immédiate au moindre mouvement de molette.
 - **Bruitages contextuels & Environnements continus (`src/audio/ambient-sfx-engine.ts`)**
   - Boucles d'environnement stéréo en fondu enchaîné : **Pluie (`rain`)**, **Vent des cimes (`wind`)**, **Foule / Secte (`crowd`)**.
-  - Impacts ponctuels avec anti-spam (`4 s`) : **Épées (`sword_clash`)**, **Explosion Qi (`qi_surge`)**, **Système RPG (`system_chime`)**, **Pulsation dramatique (`heartbeat_thud`)**, pilotés automatiquement par Gemini Flash / Ollama ou testables depuis la Sidebar.
+  - Impacts ponctuels avec anti-spam (`4 s`) : **Épées (`sword_clash`)**, **Explosion Qi (`qi_surge`)**, **Système RPG (`system_chime`)**, **Pulsation dramatique (`heartbeat_thud`)**, pilotés automatiquement par Gemini 4 Hydrogen / Ollama ou testables depuis la Sidebar.
 - **Import de Packs Audio `.ogg` / `.opus` / `.mp3` & Optimisation RAM (`src/storage/score-db.ts` & `DualDeckMixer`)**
   - Tiroir **Packs Audio (.ogg / .mp3)** dans la Sidebar stockant les stems personnalisés directement dans `IndexedDB` (`Dexie.js` v2) avec rechargement à chaud.
   - Arrêt automatique des `AudioBufferSourceNode` de la platine sortante après chaque fondu, mise en veille `0 % CPU` (`AudioContext.suspend()`) à la pause, et éviction mémoire LRU (`evictInactivePackBuffers`) des packs non utilisés.

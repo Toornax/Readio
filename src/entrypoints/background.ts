@@ -212,6 +212,10 @@ export default defineBackground({
         const savedVlm = stored[STORAGE_KEYS.vlmSettings] as Partial<VlmSettings> | undefined;
         if (savedVlm && typeof savedVlm === 'object') {
           await visionPipeline.updateSettings(savedVlm);
+          const migrated = visionPipeline.getSettings();
+          if (savedVlm.geminiModel && savedVlm.geminiModel !== migrated.geminiModel) {
+            await browser.storage.local.set({ [STORAGE_KEYS.vlmSettings]: migrated });
+          }
           if (savedVlm.ollamaBaseUrl) {
             await ensureLocalVlmOriginRules(savedVlm.ollamaBaseUrl);
           }
@@ -404,7 +408,10 @@ export default defineBackground({
                   await ensureLocalVlmOriginRules(msg.settings.ollamaBaseUrl);
                 }
                 broadcastState();
-                if (fullSettings.mode !== 'static') {
+                const canAutoAnalyze =
+                  fullSettings.mode === 'ollama' ||
+                  (fullSettings.mode === 'gemini' && fullSettings.geminiApiKey.trim().length > 0);
+                if (canAutoAnalyze) {
                   await visionPipeline.reanalyzeActiveChapter();
                 }
               })();
